@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Peezy’s Ball Numbers</title>
+  <meta name="description" content="Interactive college football fantasy dashboard for Power 5 offensive players and teams." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
+
+  <!-- App config passed to app.js (static-friendly for GitHub Pages) -->
+  <script type="application/json" id="app-config">
+  {
+    "appName": "Peezy’s Ball Numbers",
+    "defaultSeason": "current",
+    "defaultWeek": "current",
+    "conferences": ["ACC", "Big Ten", "Big 12", "SEC", "Pac-12"],
+    "positions": ["QB", "RB", "WR", "TE"],
+    "power5Only": true,
+    "regularSeasonOnly": true,
+    "lazyLoad": true,
+    "cacheTTLHours": 12,
+    "chartsEnabled": true,
+    "maxCompare": 3,
+    "scoringDefaults": {
+      "passYds": 0.04,
+      "passTd": 4,
+      "passInt": -2,
+      "rushYds": 0.1,
+      "rushTd": 6,
+      "rec": 1,
+      "recYds": 0.1,
+      "recTd": 6,
+      "fumLost": -2,
+      "twoPt": 2
+    },
+    "goOffWeights": {
+      "recentForm": 0.5,
+      "opponentDefense": 0.3,
+      "homeAway": 0.1,
+      "usage": 0.1
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <h1 class="title">Peezy’s Ball Numbers</h1>
+      <p class="subtitle">Power 5 • Regular Season • Players + Teams • Custom Scoring</p>
+    </div>
+    <nav class="primary-actions" aria-label="Primary">
+      <button id="refreshBtn" class="btn">Refresh Data</button>
+      <button id="exportCsvBtn" class="btn outline">Export CSV</button>
+      <button id="openScoringBtn" class="btn ghost" aria-haspopup="dialog">Scoring</button>
+      <button id="openCompareBtn" class="btn ghost" aria-haspopup="dialog">Compare</button>
+      <label class="switch">
+        <input id="watchlistToggle" type="checkbox" />
+        <span>Watchlist</span>
+      </label>
+    </nav>
+  </header>
+
+  <section class="toolbar" aria-label="Filters">
+    <div class="filters">
+      <div class="field">
+        <label for="seasonSelect">Season</label>
+        <select id="seasonSelect" aria-label="Season"></select>
+      </div>
+      <div class="field">
+        <label for="weekSelect">Week</label>
+        <select id="weekSelect" aria-label="Week"></select>
+      </div>
+      <div class="field">
+        <label for="conferenceSelect">Conference</label>
+        <select id="conferenceSelect" aria-label="Conference">
+          <option value="ALL" selected>All Power 5</option>
+          <option>ACC</option>
+          <option>Big Ten</option>
+          <option>Big 12</option>
+          <option>SEC</option>
+          <option>Pac-12</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="positionSelect">Position</label>
+        <select id="positionSelect" aria-label="Position">
+          <option value="ALL" selected>All</option>
+          <option>QB</option>
+          <option>RB</option>
+          <option>WR</option>
+          <option>TE</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="teamSelect">Team</label>
+        <select id="teamSelect" aria-label="Team">
+          <option value="ALL" selected>All Teams</option>
+        </select>
+      </div>
+      <div class="field grow">
+        <label for="searchInput">Search Player</label>
+        <input id="searchInput" type="search" placeholder="Type a player name…" />
+      </div>
+    </div>
+    <div class="notes">
+      <span class="tag">ACC</span>
+      <span class="tag">Big Ten</span>
+      <span class="tag">Big 12</span>
+      <span class="tag">SEC</span>
+      <span class="tag">Pac-12</span>
+      <span id="lastUpdated" class="muted">Last updated —</span>
+    </div>
+  </section>
+
+  <main class="layout">
+    <!-- LEFT: Players table & Likely to Go Off -->
+    <section class="pane">
+      <div class="card">
+        <header class="card-header">
+          <h2 class="card-title">Players</h2>
+          <div class="card-actions">
+            <label class="checkbox"><input id="showStartersOnly" type="checkbox" /> Starters only</label>
+            <label class="checkbox"><input id="showPower5Only" type="checkbox" checked /> Power 5 only</label>
+          </div>
+        </header>
+
+        <div class="table-wrap" role="region" aria-label="Players table" tabindex="0">
+          <table id="playersTable" class="data-table">
+            <thead>
+              <tr>
+                <th data-sort="star" title="Watchlist">★</th>
+                <th data-sort="name">Player</th>
+                <th data-sort="team">Team</th>
+                <th data-sort="pos">Pos</th>
+                <th data-sort="opp">Opp</th>
+                <th data-sort="proj">Proj Pts</th>
+                <th data-sort="avg">Avg</th>
+                <th data-sort="usage">Usage%</th>
+                <th data-sort="status">Status</th>
+              </tr>
+            </thead>
+            <tbody id="playersTbody">
+              <!-- populated by app.js -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <header class="card-header">
+          <h2 class="card-title">Likely to Go Off 🔥</h2>
+          <p class="muted">Weights: 50% recent form · 30% opponent DEF · 10% home/away · 10% usage</p>
+        </header>
+        <div id="goOffGrid" class="grid grid-cards">
+          <!-- player cards injected here -->
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: Player detail & charts -->
+    <aside class="pane">
+      <div class="card">
+        <header class="card-header">
+          <div>
+            <h2 id="detailPlayerName" class="card-title">Select a player</h2>
+            <p id="detailPlayerMeta" class="muted">Game-by-game fantasy points, rolling average, and usage share.</p>
+          </div>
+          <div class="card-actions">
+            <button id="addToCompareBtn" class="btn sm" disabled>Add to Compare</button>
+            <button id="toggleWatchBtn" class="btn sm outline" disabled>★ Watch</button>
+          </div>
+        </header>
+        <div class="chart-stack">
+          <canvas id="chartGameByGame" height="240" aria-label="Game-by-game points chart" role="img"></canvas>
+          <canvas id="chartRolling" height="240" aria-label="Rolling average chart" role="img"></canvas>
+          <canvas id="chartUsage" height="240" aria-label="Usage share chart" role="img"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <header class="card-header">
+          <h2 class="card-title">Upcoming Context</h2>
+        </header>
+        <div class="split">
+          <div>
+            <h3 class="section-sub">Opponent Defense</h3>
+            <ul id="oppDefenseList" class="kv"></ul>
+          </div>
+          <div>
+            <h3 class="section-sub">Depth Chart</h3>
+            <div id="depthChartContainer" class="depthchart"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- TEAMS DASHBOARD -->
+  <section class="card wide">
+    <header class="card-header">
+      <h2 class="card-title">Team Dashboards</h2>
+      <div class="card-actions">
+        <div class="field">
+          <label for="teamDashSelect">Team</label>
+          <select id="teamDashSelect" aria-label="Team dashboard team">
+            <option value="ALL" selected>Pick a Team</option>
+          </select>
+        </div>
+      </div>
+    </header>
+    <div class="chart-grid">
+      <figure>
+        <figcaption>Pace vs Opponent Pace</figcaption>
+        <canvas id="chartTeamPace" height="220"></canvas>
+      </figure>
+      <figure>
+        <figcaption>EPA Trends</figcaption>
+        <canvas id="chartTeamEpa" height="220"></canvas>
+      </figure>
+      <figure>
+        <figcaption>Red Zone Touches</figcaption>
+        <canvas id="chartRedZone" height="220"></canvas>
+      </figure>
+      <figure>
+        <figcaption>Run/Pass Split</figcaption>
+        <canvas id="chartRunPass" height="220"></canvas>
+      </figure>
+    </div>
+  </section>
+
+  <!-- WATCHLIST -->
+  <section class="card wide" id="watchlistSection" hidden>
+    <header class="card-header">
+      <h2 class="card-title">Watchlist</h2>
+      <button id="clearWatchlistBtn" class="btn sm danger outline">Clear Watchlist</button>
+    </header>
+    <div class="table-wrap">
+      <table id="watchlistTable" class="data-table">
+        <thead>
+          <tr>
+            <th>★</th>
+            <th>Player</th>
+            <th>Team</th>
+            <th>Pos</th>
+            <th>Proj</th>
+            <th>Next</th>
+          </tr>
+        </thead>
+        <tbody id="watchlistTbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- COMPARE MODAL -->
+  <dialog id="compareModal" class="modal" aria-labelledby="compareTitle">
+    <form method="dialog" class="modal-card" id="compareForm">
+      <header class="modal-header">
+        <h3 id="compareTitle">Compare Players (max 3)</h3>
+        <button class="icon-btn" value="cancel" aria-label="Close">&times;</button>
+      </header>
+      <div class="modal-body">
+        <div id="compareList" class="compare-list">
+          <!-- Selected players appear here -->
+        </div>
+        <canvas id="chartCompare" height="260" aria-label="Compare players chart" role="img"></canvas>
+      </div>
+      <footer class="modal-footer">
+        <button id="clearCompareBtn" class="btn danger outline" type="button">Clear</button>
+        <button class="btn" value="default">Done</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- SCORING MODAL -->
+  <dialog id="scoringModal" class="modal" aria-labelledby="scoringTitle">
+    <form method="dialog" class="modal-card" id="scoringForm">
+      <header class="modal-header">
+        <h3 id="scoringTitle">Custom Scoring</h3>
+        <button class="icon-btn" value="cancel" aria-label="Close">&times;</button>
+      </header>
+      <div class="modal-body grid two">
+        <label>Pass Yards (per yd)
+          <input id="sPassYds" type="number" step="0.01" />
+        </label>
+        <label>Pass TD
+          <input id="sPassTd" type="number" step="0.1" />
+        </label>
+        <label>Interception
+          <input id="sPassInt" type="number" step="0.1" />
+        </label>
+        <label>Rush Yards (per yd)
+          <input id="sRushYds" type="number" step="0.01" />
+        </label>
+        <label>Rush TD
+          <input id="sRushTd" type="number" step="0.1" />
+        </label>
+        <label>Reception (PPR)
+          <input id="sRec" type="number" step="0.1" />
+        </label>
+        <label>Rec Yards (per yd)
+          <input id="sRecYds" type="number" step="0.01" />
+        </label>
+        <label>Rec TD
+          <input id="sRecTd" type="number" step="0.1" />
+        </label>
+        <label>Fumble Lost
+          <input id="sFumLost" type="number" step="0.1" />
+        </label>
+        <label>Two-Point Conv
+          <input id="sTwoPt" type="number" step="0.1" />
+        </label>
+      </div>
+      <footer class="modal-footer">
+        <button id="resetScoringBtn" class="btn ghost" type="button">Reset Defaults</button>
+        <button id="saveScoringBtn" class="btn" type="submit">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- SYSTEM/UTILITY -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div id="loading" class="loading" hidden>
+    <div class="spinner" aria-hidden="true"></div>
+    <p>Loading data…</p>
+  </div>
+
+  <!-- Live region for announcements -->
+  <div class="sr-only" aria-live="polite" id="liveRegion"></div>
+
+  <footer class="app-footer">
+    <small>
+      Data via CollegeFootballData API. Power-5 scope: ACC, Big Ten, Big 12, SEC, Pac-12.
+      Regular season only. Projections are heuristic and for entertainment.
+    </small>
+  </footer>
+
+  <!-- Your app logic -->
+  <script src="app.js" defer></script>
+</body>
+</html>
